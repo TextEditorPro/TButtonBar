@@ -2,8 +2,8 @@ object MainForm: TMainForm
   Left = 0
   Top = 0
   Caption = 'TButtonBar Demo'
-  ClientHeight = 417
-  ClientWidth = 629
+  ClientHeight = 832
+  ClientWidth = 1130
   Color = clWindow
   DoubleBuffered = True
   Font.Charset = DEFAULT_CHARSET
@@ -13,110 +13,19 @@ object MainForm: TMainForm
   Font.Style = []
   Position = poScreenCenter
   TextHeight = 15
-  object ButtonBar1: TButtonBar
-    Left = 0
-    Top = 0
-    Width = 629
-    Height = 60
-    ButtonSize = 16
-    Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
-    Font.Height = -9
-    Font.Name = 'Segoe UI'
-    Font.Style = []
-    TabOrder = 0
-    Defaults.ButtonSize = 60
-    Images = ImageList
-    Items = <
-      item
-        Caption = 'Demo 1'
-        ImageIndex = 0
-        Name = 'Demo1'
-      end
-      item
-        Style = stDivider
-      end
-      item
-        Action = ActionDemo2
-        Caption = 'Demo2'
-        Dropdown.Visible = True
-        DropdownMenu = PopupMenuDemo2
-        ImageIndex = 1
-        Name = 'Demo2'
-        OnClick = ActionDemo2Execute
-      end
-      item
-        Caption = 'Demo4'
-        Dropdown.Visible = True
-        DropdownMenu = PopupMenuDemo4
-        ImageIndex = 1
-        Name = 'Demo4'
-      end
-      item
-        Style = stDivider
-      end
-      item
-        Caption = 'Demo 3'
-        Counter.Value = 99
-        Counter.Visible = True
-        ImageIndex = 2
-        Name = 'Demo3'
-        OnClick = ButtonBar1Items2Click
-      end>
-    Options = [opShowCaptions, opShowHints]
-  end
-  object ButtonBar2: TButtonBar
-    Left = 0
-    Top = 362
-    Width = 629
-    Height = 55
-    Align = alBottom
-    ButtonSize = 16
-    Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
-    Font.Height = -9
-    Font.Name = 'Segoe UI'
-    Font.Style = []
-    TabOrder = 1
-    Images = ImageList
-    Items = <>
-    Options = [opShowCaptions]
-  end
-  object ButtonBar3: TButtonBar
-    Left = 589
-    Top = 60
-    Width = 40
-    Height = 302
-    Align = alRight
-    ButtonSize = 16
-    Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
-    Font.Height = -9
-    Font.Name = 'Segoe UI'
-    Font.Style = []
-    Orientation = soVertical
-    TabOrder = 2
-    Images = ImageList
-    Items = <
-      item
-        ImageIndex = 1
-        Name = 'Demo 1'
-      end
-      item
-        ImageIndex = 2
-        Name = 'Demo2'
-      end>
-  end
   object ButtonBar4: TButtonBar
-    Left = 0
-    Top = 60
-    Width = 203
-    Height = 302
-    Align = alLeft
+    Left = 8
+    Top = 22
+    Width = 199
+    Height = 168
+    Align = alNone
     ButtonSize = 16
     Orientation = soVertical
+    ParentBackground = False
+    ParentColor = False
     ParentFont = True
-    TabOrder = 3
+    TabOrder = 0
+    AutoSize = True
     Images = ImageList
     Items = <
       item
@@ -165,6 +74,220 @@ object MainForm: TMainForm
       item
         Style = stDivider
         Visible = False
+      end>
+    Options = [opFormatCaptions, opShowCaptions]
+  end
+  object PageControl1: TPageControl
+    Left = 12
+    Top = 282
+    Width = 971
+    Height = 391
+    ActivePage = TabSheet1
+    TabOrder = 1
+    object TabSheet1: TTabSheet
+      Caption = 'TabSheet1'
+      object ButtonBar1: TButtonBar
+        Left = 22
+        Top = 26
+        Width = 199
+        Height = 168
+        Align = alNone
+        ButtonSize = 16
+        Orientation = soVertical
+        ParentFont = True
+        TabOrder = 0
+        AutoSize = True
+        Images = ImageList
+        Items = <
+          item
+            Caption = 'Test 1'
+            ImageIndex = 2
+            Layout = blGlyphLeft
+          end
+          item
+            Caption = 'Test  2'
+            ImageIndex = 1
+            Layout = blGlyphLeft
+          end
+          item
+            Caption = 'Test 3 - Visible false'
+            ImageIndex = 0
+            Layout = blGlyphLeft
+            Visible = False
+          end
+          item
+            Style = stDivider
+          end
+          item
+            Style = stDivider
+            Visible = False
+          end
+          item
+            Style = stDivider
+            Visible = False
+          end
+          item
+            Caption = 'Test 4 - Auto remove dividers'
+            ImageIndex = 2
+            Layout = blGlyphLeft
+          end
+          item
+            Style = stDivider
+          end
+          item
+            Action = ActionTest5
+            Caption = 'Test 5 - &Formatted caption...'
+            ImageIndex = 0
+            Layout = blGlyphLeft
+            Name = 'Test5'
+            OnClick = ActionTest5Execute
+          end
+          item
+            Style = stDivider
+            Visible = False
+          end>
+        Options = [opFormatCaptions, opShowCaptions]
+      end
+      object Panel1: TPanel
+        Left = 248
+        Top = 32
+        Width = 345
+        Height = 249
+        Caption = 'Panel1'
+        ParentBackground = False
+        ParentColor = True
+        TabOrder = 1
+        object ButtonBar2: TButtonBar
+          Left = 33
+          Top = 17
+          Width = 199
+          Height = 168
+          Align = alNone
+          ButtonSize = 16
+          Orientation = soVertical
+          ParentFont = True
+          TabOrder = 0
+          AutoSize = True
+          Images = ImageList
+          Items = <
+            item
+              Caption = 'Test 1'
+              ImageIndex = 2
+              Layout = blGlyphLeft
+            end
+            item
+              Caption = 'Test  2'
+              ImageIndex = 1
+              Layout = blGlyphLeft
+            end
+            item
+              Caption = 'Test 3 - Visible false'
+              ImageIndex = 0
+              Layout = blGlyphLeft
+              Visible = False
+            end
+            item
+              Style = stDivider
+            end
+            item
+              Style = stDivider
+              Visible = False
+            end
+            item
+              Style = stDivider
+              Visible = False
+            end
+            item
+              Caption = 'Test 4 - Auto remove dividers'
+              ImageIndex = 2
+              Layout = blGlyphLeft
+            end
+            item
+              Style = stDivider
+            end
+            item
+              Action = ActionTest5
+              Caption = 'Test 5 - &Formatted caption...'
+              ImageIndex = 0
+              Layout = blGlyphLeft
+              Name = 'Test5'
+              OnClick = ActionTest5Execute
+            end
+            item
+              Style = stDivider
+              Visible = False
+            end>
+          Options = [opFormatCaptions, opShowCaptions]
+        end
+      end
+      object PageScroller1: TPageScroller
+        Left = 640
+        Top = 32
+        Width = 249
+        Height = 193
+        Control = Panel2
+        TabOrder = 2
+        object Panel2: TPanel
+          Left = 0
+          Top = 0
+          Width = 249
+          Height = 193
+          Caption = 'Panel2'
+          Color = clHighlight
+          ParentBackground = False
+          TabOrder = 0
+          StyleElements = []
+        end
+      end
+    end
+  end
+  object ButtonBar3: TButtonBar
+    Left = 248
+    Top = 32
+    Width = 643
+    Height = 60
+    Align = alNone
+    ButtonSize = 16
+    ParentBackground = False
+    ParentColor = False
+    ParentFont = True
+    TabOrder = 2
+    Images = ImageList
+    Items = <
+      item
+        Caption = 'Test 1'
+        ImageIndex = 2
+        Layout = blGlyphBottom
+      end
+      item
+        Caption = 'Test  2'
+        ImageIndex = 1
+        Layout = blGlyphBottom
+      end
+      item
+        Caption = 'Test 3 - Visible false'
+        ImageIndex = 0
+        Visible = False
+      end
+      item
+        Style = stDivider
+      end
+      item
+        Caption = 'Test 4 - Auto remove dividers'
+        ImageIndex = 2
+      end
+      item
+        Style = stDivider
+      end
+      item
+        Action = ActionTest5
+        Caption = 'Test 5 - &Formatted caption...'
+        Dropdown.Hint = 'Test'
+        Dropdown.Visible = True
+        DropdownMenu = PopupMenuDemo2
+        ImageIndex = 0
+        Name = 'Test5'
+        OnClick = ActionTest5Execute
       end>
     Options = [opFormatCaptions, opShowCaptions]
   end
@@ -740,8 +863,8 @@ object MainForm: TMainForm
     end
   end
   object PopupMenuDemo4: TPopupMenu
-    Left = 318
-    Top = 176
+    Left = 336
+    Top = 196
     object MenuItemPopupMenuDemo4: TMenuItem
       Action = ActionDemo4Popup
     end

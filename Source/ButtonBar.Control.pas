@@ -1,12 +1,10 @@
 ﻿unit ButtonBar.Control;
 
-{.$DEFINE USE_ITEM_CLICK_WM_MESSAGES}
-
 interface
 
 uses
-  Winapi.Messages, Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.UITypes, Vcl.ActnList,
-  Vcl.Buttons, Vcl.ComCtrls, Vcl.Controls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.ImgList, Vcl.Menus
+  Winapi.Messages, Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.UITypes, Vcl.ActnList, Vcl.Buttons, Vcl.ComCtrls,
+  Vcl.Controls, Vcl.ExtCtrls, Vcl.Graphics, Vcl.ImgList, Vcl.Menus
 {$IFDEF ALPHASKINS}
   , acPageScroller, sCommonData, sConst, sPanel, sSkinProps, sSpeedButton
 {$ENDIF};
@@ -65,6 +63,7 @@ type
     FDropdownMenu: TPopupMenu;
     FIgnoreFocus: Boolean;
     FInvisible: Boolean;
+    FIsLeftButtonDown: Boolean;
     FMainControl: TButtonBarControl;
     FOnBeforeMenuDropdown: TNotifyEvent;
     FOrientation: TPageScrollerOrientation;
@@ -80,6 +79,7 @@ type
     procedure SetStyle(const AValue: TButtonBarControlStyle);
   protected
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
 {$IF NOT DEFINED(ALPHASKINS)}
     procedure Paint; override;
@@ -93,6 +93,7 @@ type
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
     property IgnoreFocus: Boolean read FIgnoreFocus write FIgnoreFocus default False;
     property Invisible: Boolean read FInvisible write FInvisible default False;
+    property IsLeftButtonDown: Boolean read FIsLeftButtonDown;
     property MainControl: TButtonBarControl read FMainControl write FMainControl;
     property OnBeforeMenuDropdown: TNotifyEvent read FOnBeforeMenuDropdown write FOnBeforeMenuDropdown;
     property Orientation: TPageScrollerOrientation read FOrientation write FOrientation;
@@ -327,6 +328,7 @@ type
     function GetControlByName(const AName: string): TControl;
     function GetItem(const AIndex: Integer): TButtonBarCollectionItem;
     function GetItemByName(const AName: string): TButtonBarCollectionItem;
+    function GetTabBackgroundColor: TColor;
     function InUpdateBlock: Boolean;
 {$IF NOT DEFINED(ALPHASKINS)}
     function ScaleInt(const ANumber: Integer): Integer; inline;
@@ -334,6 +336,7 @@ type
     function ShowNotItemsFound: Boolean;
     procedure AutoSizeButtonBar;
     procedure CMRecreateWnd(var AMessage: TMessage); message CM_RECREATEWND;
+    procedure CMStyleChanged(var AMessage: TMessage); message CM_STYLECHANGED;
     procedure CMVisibleChanged(var AMessage: TMessage); message CM_VISIBLECHANGED;
     procedure CreateButtonBarPanel;
     procedure CreateDropdownButton(var AItem: TButtonBarCollectionItem);
@@ -345,6 +348,7 @@ type
     procedure SetItems(const AValue: TButtonBarCollection);
     procedure SetOptions(const AValue: TButtonBarOptions);
     procedure UnlockPainting;
+    procedure SyncItemToButton(var AItem: TButtonBarCollectionItem);
     procedure UpdateButtonPositions(const ACheckDesigning: Boolean = False);
     procedure UpdateButtons(const AIsLast: Boolean = False);
 {$IFDEF USE_ITEM_CLICK_WM_MESSAGES}
@@ -366,7 +370,8 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure Paint; {$IFDEF ALPHASKINS}override;{$ELSE}virtual;{$ENDIF}
     procedure PaintWindow(DC: HDC); override;
-    procedure UpdateParentBackground;
+    procedure UpdateParentBackground; { call for embedded forms and frames }
+    procedure WndProc(var AMessage: TMessage); override;
     property ControlByName[const AName: string]: TControl read GetControlByName;
     property ItemByName[const AName: string]: TButtonBarCollectionItem read GetItemByName;
     property Item[const AIndex: Integer]: TButtonBarCollectionItem read GetItem;
@@ -387,13 +392,15 @@ type
 implementation
 
 uses
-  System.RTLConsts, System.StrUtils, Vcl.Themes;
+  Winapi.UxTheme, System.RTLConsts, System.StrUtils, Vcl.Themes;
 
 type
   EButtonBarException = class(Exception);
 
-resourcestring
+const
   ButtonBarItemDividerChar = '-';
+
+resourcestring
   ButtonBarItemUnnamed = '(unnamed)';
   ButtonBarNoItemFoundWithName = 'No item found with name "%s"';
   ButtonBarNoItemsFound = ' No items found ';
@@ -409,6 +416,7 @@ begin
   FArrowColor := TColors.SysWindowText;
   FIgnoreFocus := False;
   FInvisible := False;
+  FIsLeftButtonDown := False;
   FStyle := csButton;
 
 {$IFDEF ALPHASKINS}
@@ -434,10 +442,13 @@ end;
 
 function TButtonBarControl.GetArrowColor: TColor;
 begin
-  if Enabled then
-    Result := FArrowColor
+  if IsCustomStyleActive then
+    Result := StyleServices.GetStyleFontColor(sfWindowTextNormal)
   else
-    Result := clGray;
+    Result := FArrowColor;
+
+  if not Enabled then
+    Result := TColors.SysGrayText;
 end;
 
 procedure TButtonBarControl.SetArrowColor(const AValue: TColor);
@@ -475,10 +486,10 @@ end;
 
 procedure TButtonBarControl.MouseDown(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer);
 var
-  LPoint: TPoint;
   LPanel: TButtonBarPanel;
-  LControl: TButtonBarControl;
+  LControl: TControl;
   LLeft: Integer;
+  LPoint: TPoint;
 begin
   if csDesigning in ComponentState then
     Exit;
@@ -490,6 +501,9 @@ begin
     if LPanel.CanFocus then
       LPanel.SetFocus;
   end;
+
+  if Enabled and (AButton = mbleft) then
+    FIsLeftButtonDown := True;
 
   if Enabled and (AButton = mbLeft) and Assigned(FDropdownMenu) and (FDropdownButtonVisible or not Assigned(OnClick)) then
   begin
@@ -532,29 +546,42 @@ begin
     inherited;
 end;
 
+procedure TButtonBarControl.MouseUp(AButton: TMouseButton; AShift: TShiftState; X, Y: Integer);
+var
+  LPanel: TPanel;
+begin
+  if AButton = mbLeft then
+    FIsLeftButtonDown := False;
+
+  inherited MouseUp(AButton, AShift, X, Y);
+
+  LPanel := TPanel(Owner);
+  LPanel.Invalidate;
+end;
+
 {$IF NOT DEFINED(ALPHASKINS)}
 procedure TButtonBarControl.Paint;
 var
   LLeft, LTop: Integer;
-  LRect: TRect;
-  LCanvas: TCanvas;
-  LArrowHeight: Integer;
-  LArrowWidth: Integer;
 
-  procedure DrawArrow(const X, Y: Integer);
+  procedure DrawArrow(const ACanvas: TCanvas; const X, Y: Integer; const AWidth, AHeight: Integer);
   var
     LArrowPoints: array [0..2] of TPoint;
   begin
     LArrowPoints[0] := Point(X, Y);
-    LArrowPoints[1] := Point(X + LArrowWidth - 1, Y); // -1 because zero origin
-    LArrowPoints[2] := Point(X + (LArrowWidth - 1) div 2, Y + LArrowHeight - 1);
+    LArrowPoints[1] := Point(X + AWidth - 1, Y); // -1 because zero origin
+    LArrowPoints[2] := Point(X + (AWidth - 1) div 2, Y + AHeight - 1);
 
-    LCanvas.Pen.Color := ArrowColor;
-    LCanvas.Brush.Color := ArrowColor;
-    LCanvas.Brush.Style := bsSolid;
-    LCanvas.Polygon(LArrowPoints);
+    ACanvas.Pen.Color := ArrowColor;
+    ACanvas.Brush.Color := ArrowColor;
+    ACanvas.Brush.Style := bsSolid;
+    ACanvas.Polygon(LArrowPoints);
   end;
 
+var
+  LCanvas: TCanvas;
+  LRect: TRect;
+  LArrowHeight, LArrowWidth: Integer;
 begin
   LCanvas := TCanvas.Create;
   try
@@ -569,7 +596,14 @@ begin
           LRect.Left := LRect.Left + Margin;
           LRect.Right := LRect.Right - Margin;
 
-          DrawEdge(LCanvas.Handle, LRect, BDR_SUNKENOUTER, BF_TOP);
+          if IsCustomStyleActive then
+          begin
+            LCanvas.Pen.Color := StyleServices.GetSystemColor(TColors.SysBtnShadow);
+            LCanvas.MoveTo(LRect.Left, LRect.Top);
+            LCanvas.LineTo(LRect.Right, LRect.Top);
+          end
+          else
+            DrawEdge(LCanvas.Handle, LRect, BDR_SUNKENOUTER, BF_TOP);
         end;
       csVerticalDivider:
         begin
@@ -579,7 +613,14 @@ begin
           LRect.Top := LRect.Top + Margin;
           LRect.Bottom := LRect.Bottom - Margin;
 
-          DrawEdge(LCanvas.Handle, LRect, BDR_SUNKENOUTER, BF_LEFT);
+          if IsCustomStyleActive then
+          begin
+            LCanvas.Pen.Color := StyleServices.GetSystemColor(TColors.SysBtnShadow);
+            LCanvas.MoveTo(LRect.Left, LRect.Top);
+            LCanvas.LineTo(LRect.Left, LRect.Bottom);
+          end
+          else
+            DrawEdge(LCanvas.Handle, LRect, BDR_SUNKENOUTER, BF_LEFT);
         end;
       csDropdown:
         begin
@@ -596,7 +637,7 @@ begin
               LTop := Top + (Height - LArrowHeight) div 2;
             end;
 
-            DrawArrow(LLeft, LTop);
+            DrawArrow(LCanvas, LLeft, LTop, LArrowWidth, LArrowHeight);
           end;
         end;
       csSpace:
@@ -609,22 +650,34 @@ begin
         LCanvas.Font.Size := FCounter.FontSize;
         LCanvas.Brush.Style := bsClear;
 
-        if not Enabled then
-          LCanvas.Font.Color := clGray
+        if Enabled then
+        begin
+          if IsCustomStyleActive then
+          begin
+            if FCounter.Value = 0 then
+              LCanvas.Font.Color := TColors.SysGrayText
+            else
+              LCanvas.Font.Color := TColors.SysWindowText;
+          end
+          else
+          begin
+            if FCounter.Value = 0 then
+              LCanvas.Font.Color := FCounter.Colors.Zero
+            else
+              LCanvas.Font.Color := FCounter.Colors.Other;
+          end;
+        end
         else
-        if FCounter.Value = 0 then
-          LCanvas.Font.Color := FCounter.Colors.Zero
-        else
-          LCanvas.Font.Color := FCounter.Colors.Other;
+          LCanvas.Font.Color := TColors.SysGrayText;
 
         LCanvas.TextOut(2, 0, IntToStr(FCounter.Value));
       end;
 
       if Invisible then
       begin
-        LCanvas.Brush.Color := TColors.Gray;
+        LCanvas.Brush.Color := TColors.SysGrayText;
         LCanvas.Brush.Style := bsFDiagonal;
-        LCanvas.Pen.Color := TColors.Gray;
+        LCanvas.Pen.Color := TColors.SysGrayText;
         LCanvas.Rectangle(ClientRect);
       end;
 
@@ -636,14 +689,14 @@ begin
         with ClientRect do
         begin
           if UseRightToLeftAlignment then
-             LLeft := ScaleInt(8)
-           else
-             LLeft := Right - ScaleInt(12);
+            LLeft := ScaleInt(8)
+          else
+            LLeft := Right - ScaleInt(12);
 
           LTop := Top + (Height - LArrowHeight) div 2;
         end;
 
-        DrawArrow(LLeft, LTop);
+        DrawArrow(LCanvas, LLeft, LTop, LArrowWidth, LArrowHeight);
       end;
     end;
   finally
@@ -684,38 +737,32 @@ end;
 
 function TButtonBarItemActionLink.IsCaptionLinked: Boolean;
 begin
-  Result := inherited IsCaptionLinked and (Action is TCustomAction) and
-    SameCaption(FClient.Caption, FClient.FormatCaption(TCustomAction(Action).Caption));
+  Result := inherited IsCaptionLinked and (Action is TCustomAction) and SameCaption(FClient.Caption, FClient.FormatCaption(TCustomAction(Action).Caption));
 end;
 
 function TButtonBarItemActionLink.IsCheckedLinked: Boolean;
 begin
-  Result := inherited IsCheckedLinked and (Action is TCustomAction) and
-    (FClient.Checked = TCustomAction(Action).Checked);
+  Result := inherited IsCheckedLinked and (Action is TCustomAction) and (FClient.Checked = TCustomAction(Action).Checked);
 end;
 
 function TButtonBarItemActionLink.IsEnabledLinked: Boolean;
 begin
-  Result := inherited IsEnabledLinked and (Action is TCustomAction) and
-    (FClient.Enabled = TCustomAction(Action).Enabled);
+  Result := inherited IsEnabledLinked and (Action is TCustomAction) and (FClient.Enabled = TCustomAction(Action).Enabled);
 end;
 
 function TButtonBarItemActionLink.IsGroupIndexLinked: Boolean;
 begin
-  Result := inherited IsGroupIndexLinked and (Action is TCustomAction) and
-    (FClient.GroupIndex = TCustomAction(Action).GroupIndex);
+  Result := inherited IsGroupIndexLinked and (Action is TCustomAction) and (FClient.GroupIndex = TCustomAction(Action).GroupIndex);
 end;
 
 function TButtonBarItemActionLink.IsHintLinked: Boolean;
 begin
-  Result := inherited IsHintLinked and (Action is TCustomAction) and
-    (FClient.Hint = TCustomAction(Action).Hint);
+  Result := inherited IsHintLinked and (Action is TCustomAction) and (FClient.Hint = TCustomAction(Action).Hint);
 end;
 
 function TButtonBarItemActionLink.IsImageIndexLinked: Boolean;
 begin
-  Result := inherited IsImageIndexLinked and (Action is TCustomAction) and
-    (FClient.ImageIndex = TCustomAction(Action).ImageIndex);
+  Result := inherited IsImageIndexLinked and (Action is TCustomAction) and (FClient.ImageIndex = TCustomAction(Action).ImageIndex);
 end;
 
 function TButtonBarItemActionLink.IsOnExecuteLinked: Boolean;
@@ -725,8 +772,7 @@ end;
 
 function TButtonBarItemActionLink.IsVisibleLinked: Boolean;
 begin
-  Result := inherited IsVisibleLinked and (Action is TCustomAction) and
-    (FClient.Visible = TCustomAction(Action).Visible);
+  Result := inherited IsVisibleLinked and (Action is TCustomAction) and (FClient.Visible = TCustomAction(Action).Visible);
 end;
 
 procedure TButtonBarItemActionLink.SetCaption(const AValue: string);
@@ -1311,6 +1357,7 @@ var
   LButtonBar: TButtonBar;
 begin
   LButtonBar := TButtonBar(Collection.Owner);
+
   LButtonBar.UpdateButtonPositions(ACheckDesigning);
 end;
 
@@ -1359,6 +1406,7 @@ begin
   if Assigned(FOnCounterChanged) then
   begin
     LImageIndex := ImageIndex;
+
     FOnCounterChanged(Self, FCounter.Value, LImageIndex);
     ImageIndex := LImageIndex;
   end;
@@ -1396,7 +1444,7 @@ end;
 function TButtonBarCollectionItem.GetDisplayName: string;
 begin
   if FStyle in [stDivider, stSpace] then
-    Result := StringOfChar(ButtonBarItemDividerChar[1], 10)
+    Result := StringOfChar(ButtonBarItemDividerChar, 10)
   else
   if FName.IsEmpty then
     Result := ButtonBarItemUnnamed
@@ -1522,6 +1570,14 @@ begin
   UpdateButtons;
 end;
 
+procedure TButtonBar.CMStyleChanged(var AMessage: TMessage);
+begin
+  inherited;
+
+  UpdateParentBackground;
+  Invalidate;
+end;
+
 procedure TButtonBar.CMVisibleChanged(var AMessage: TMessage);
 begin
   inherited;
@@ -1551,17 +1607,75 @@ begin
   end;
 end;
 
-function IsParentTabSheet(const AControl: TWinControl): Boolean;
+function TButtonBar.GetTabBackgroundColor: TColor;
+var
+  LBitmap: TBitmap;
+  LRect: TRect;
+  LDetails: TThemedElementDetails;
+  LTheme: Cardinal;
 begin
-  if Assigned(AControl) then
-  begin
-    if AControl is TTabSheet then
-      Result := True
+  LBitmap := TBitmap.Create;
+  try
+    LBitmap.SetSize(7, 7);
+
+    LRect := Rect(0, 0, 6, 6);
+
+    if IsCustomStyleActive then
+    begin
+      LDetails := StyleServices.GetElementDetails(ttPane);
+
+      StyleServices.DrawElement(LBitmap.Canvas.Handle, LDetails, LRect);
+    end
     else
-      Result := IsParentTabSheet(AControl.Parent);
+    begin
+      LTheme := OpenThemeData(0, 'TAB');
+
+      if LTheme = 0 then
+        Exit(TColors.SysBtnFace);
+      
+      try
+        DrawThemeBackground(LTheme, LBitmap.Canvas.Handle, TABP_BODY, 0, LRect, nil);
+      finally
+        CloseThemeData(LTheme);
+      end;
+    end;
+      
+    Result := LBitmap.Canvas.Pixels[4, 4];
+  finally
+    LBitmap.Free;
+  end;
+end;
+
+procedure TButtonBar.UpdateParentBackground;
+
+  function IsParentTabSheet(const AControl: TWinControl): Boolean;
+  begin
+    if Assigned(AControl) then
+    begin
+      if (AControl is TPanel) and not TPanel(AControl).ParentBackground then
+        Result := False
+      else
+      if AControl is TTabSheet then
+        Result := True
+      else
+        Result := IsParentTabSheet(AControl.Parent)
+    end
+    else
+      Result := False;
+  end;
+
+begin
+  if not Assigned(FButtonBarPanel) then
+    Exit;
+
+  if IsParentTabSheet(Self) then
+  begin
+    FButtonBarPanel.ParentColor := False;
+    FButtonBarPanel.StyleElements := [seFont, seBorder];
+    FButtonBarPanel.Color := GetTabBackgroundColor;
   end
   else
-    Result := False;
+    FButtonBarPanel.ParentColor := True;
 end;
 
 procedure TButtonBar.CreateButtonBarPanel;
@@ -1570,24 +1684,20 @@ begin
     Exit;
 
   FButtonBarPanel := TButtonBarPanel.Create(Self);
-  FButtonBarPanel.ParentBackground := IsParentTabSheet(Self);
-  FButtonBarPanel.ParentColor := True;
+
+  FButtonBarPanel.ParentBackground := False;
   FButtonBarPanel.ParentDoubleBuffered := True;
   FButtonBarPanel.BevelOuter := bvNone;
   FButtonBarPanel.Left := 0;
   FButtonBarPanel.Top := 0;
   FButtonBarPanel.Parent := Self;
 
+  UpdateParentBackground;
+
   Control := FButtonBarPanel;
 
   FWidth := Width;
   FHeight := Height;
-end;
-
-procedure TButtonBar.UpdateParentBackground;
-begin
-  if Assigned(FButtonBarPanel) then
-    FButtonBarPanel.ParentBackground := IsParentTabSheet(Self);
 end;
 
 procedure TButtonBar.Clear;
@@ -1609,8 +1719,9 @@ begin
 
   { Button panel }
   AItem.ButtonPanel := TButtonBarPanel.Create(FButtonBarPanel);
-  AItem.ButtonPanel.ParentBackground := IsParentTabSheet(Self);
+  AItem.ButtonPanel.ParentBackground := False;
   AItem.ButtonPanel.ParentColor := True;
+  AItem.ButtonPanel.StyleElements := FButtonBarPanel.StyleElements;
   AItem.ButtonPanel.ParentDoubleBuffered := True;
   AItem.ButtonPanel.BevelOuter := bvNone;
   AItem.ButtonPanel.Parent := FButtonBarPanel;
@@ -1658,8 +1769,8 @@ procedure TButtonBar.UpdateButtonPositions(const ACheckDesigning: Boolean = Fals
 var
   LIndex: Integer;
   LLeft, LTop: Integer;
-  LItem: TButtonBarCollectionItem;
   LButtonFound: Boolean;
+  LItem: TButtonBarCollectionItem;
 begin
   if ACheckDesigning and not (csDesigning in ComponentState) then
     Exit;
@@ -1668,7 +1779,6 @@ begin
   try
     LLeft := 0;
     LTop := 0;
-
     LButtonFound := False;
 
     for LIndex := 0 to FItems.Count - 1 do
@@ -1758,10 +1868,14 @@ procedure TButtonBar.SetButtonBarPanelSize;
 begin
   if Assigned(Parent) and Assigned(FButtonBarPanel) then
   begin
+    FButtonBarPanel.AutoSize := False;
+
     if Orientation = soHorizontal then
       FButtonBarPanel.Height := Height
     else
       FButtonBarPanel.Width := Width;
+
+    FButtonBarPanel.AutoSize := True;
   end;
 end;
 
@@ -1770,6 +1884,23 @@ begin
   FAutoSize := AValue;
 
   AutoSizeButtonBar;
+end;
+
+procedure TButtonBar.WndProc(var AMessage: TMessage);
+var
+  LIndex: Integer;
+  LItem: TButtonBarCollectionItem;
+begin
+  if AMessage.Msg = WM_CONTEXTMENU then
+  for LIndex := 0 to Items.Count - 1 do
+  begin
+    LItem := Item[LIndex];
+
+    if Assigned(LItem.Button) and LItem.Button.IsLeftButtonDown then
+      Exit;
+  end;
+
+  inherited WndProc(AMessage);
 end;
 
 {$IF NOT DEFINED(ALPHASKINS)}
@@ -1781,23 +1912,52 @@ end;
 
 procedure TButtonBar.AutoSizeButtonBar;
 var
-  LHeightMargins, LWidthMargins: Integer;
   LItem: TButtonBarCollectionItem;
-  LIndex, LHeight, LWidth, LTextWidth: Integer;
+  LLastItem: TButtonBarCollectionItem;
+  LIndex, LTop, LLeft, LWidth, LHeight, LHeightMargins, LWidthMargins: Integer;
+  LTextWidth: Integer;
 begin
   if (FItems.Count = 0) or (Align <> alNone) then
     Exit;
 
-  LItem := nil;
+  LLastItem := nil;
+  LTop := 0;
+  LLeft := 0;
 
   for LIndex := FItems.Count - 1 downto 0 do
-  if FItems.Item[LIndex].Visible then
   begin
     LItem := FItems.Item[LIndex];
-    Break;
+
+    if LItem.Visible then
+    case Orientation of
+      soHorizontal:
+        if Assigned(LItem.ButtonPanel) and (LItem.ButtonPanel.Left > LLeft) then
+        begin
+          LLeft := LItem.ButtonPanel.Left;
+          LLastItem := LItem;
+        end
+        else
+        if Assigned(LItem.Button) and (LItem.Button.Left > LLeft) then
+        begin
+          LLeft := LItem.Button.Left;
+          LLastItem := LItem;
+        end;
+      soVertical:
+        if Assigned(LItem.ButtonPanel) and (LItem.ButtonPanel.Top > LTop) then
+        begin
+          LTop := LItem.ButtonPanel.Top;
+          LLastItem := LItem;
+        end
+        else
+        if Assigned(LItem.Button) and (LItem.Button.Top > LTop) then
+        begin
+          LTop := LItem.Button.Top;
+          LLastItem := LItem;
+        end;
+    end;
   end;
 
-  if not Assigned(LItem) then
+  if not Assigned(LLastItem) then
     Exit;
 
   LHeightMargins := 0;
@@ -1809,44 +1969,52 @@ begin
     LHeightMargins := Margins.Top + Margins.Bottom;
   end;
 
-  if Orientation = soHorizontal then
-  begin
-    Height := ScaleInt(FDefaults.ButtonSize) + LHeightMargins;
-
-    if Assigned(LItem.ButtonPanel) then
-      Width := LItem.ButtonPanel.Left + LItem.ButtonPanel.Width + LWidthMargins
-    else
-    if Assigned(LItem.Button) then
-      Width := LItem.Button.Left + LItem.Button.Width + LWidthMargins
-  end
-  else
-  begin
-    LWidth := 0;
-    LHeight := LItem.Button.Top + LItem.Button.Height;
-
-    for LIndex := 0 to FItems.Count - 1 do
-    begin
-      LItem := FItems.Item[LIndex];
-
-      if Assigned(LItem.Button) and LItem.Visible then
+  case Orientation of
+    soHorizontal:
       begin
-        LItem.Button.Canvas.Font.Assign(Font);
+        Height := ScaleInt(FDefaults.ButtonSize) + LHeightMargins;
 
-        LTextWidth := LItem.Button.Canvas.TextWidth(LItem.Button.Caption) + ScaleInt(2 * FDefaults.TextMargin);
-
-        if Assigned(LItem.Button.Images) and (LItem.Button.ImageIndex <> -1) then
-          Inc(LTextWidth, LItem.Button.Images.Width);
-
-        if Assigned(LItem.DropdownButton) then
-          Inc(LTextWidth, ScaleInt(LItem.Dropdown.ButtonWidth));
-
-        if LTextWidth > LWidth then
-          LWidth := LTextWidth;
+        if Assigned(LLastItem.ButtonPanel) then
+          Width := LLastItem.ButtonPanel.Left + LLastItem.ButtonPanel.Width + LWidthMargins
+        else
+        if Assigned(LLastItem.Button) then
+          Width := LLastItem.Button.Left + LLastItem.Button.Width + LWidthMargins
       end;
-    end;
+    soVertical:
+      begin
+        LWidth := 0;
+        LHeight := 0;
 
-    Height := LHeight + LHeightMargins;
-    Width := LWidth + LWidthMargins;
+        if Assigned(LLastItem.ButtonPanel) then
+          LHeight := LLastItem.ButtonPanel.Top + LLastItem.ButtonPanel.Height
+        else
+        if Assigned(LLastItem.Button) then
+          LHeight := LLastItem.Button.Top + LLastItem.Button.Height;
+
+        for LIndex := 0 to FItems.Count - 1 do
+        begin
+          LItem := FItems.Item[LIndex];
+
+          if Assigned(LItem.Button) and LItem.Visible then
+          begin
+            LItem.Button.Canvas.Font.Assign(Font);
+
+            LTextWidth := LItem.Button.Canvas.TextWidth(LItem.Button.Caption) + ScaleInt(2 * FDefaults.TextMargin);
+
+            if Assigned(LItem.Button.Images) and (LItem.Button.ImageIndex <> -1) then
+              Inc(LTextWidth, LItem.Button.Images.Width);
+
+            if Assigned(LItem.DropdownButton) then
+              Inc(LTextWidth, ScaleInt(LItem.Dropdown.ButtonWidth));
+
+            if LTextWidth > LWidth then
+              LWidth := LTextWidth;
+          end;
+        end;
+
+        Height := LHeight + LHeightMargins;
+        Width := LWidth + LWidthMargins;
+      end;
   end;
 end;
 
@@ -1854,8 +2022,8 @@ procedure TButtonBar.UpdateButtons(const AIsLast: Boolean = False);
 var
   LIndex: Integer;
 begin
-  if InUpdateBlock or ([csLoading, csReading] * ComponentState <> []) and
-    ([csLoading, csDestroying] * ComponentState <> []) and not HandleAllocated then
+  if InUpdateBlock or not HandleAllocated and ([csLoading, csReading] * ComponentState <> []) and
+    ([csLoading, csDestroying] * ComponentState <> []) then
     Exit;
 
   CreateButtonBarPanel;
@@ -1871,18 +2039,15 @@ begin
 
   LockPainting;
   try
-    FButtonBarPanel.AutoSize := False;
     FButtonBarPanel.Left := 0;
     FButtonBarPanel.Top := 0;
-
-    SetButtonBarPanelSize;
 
     for LIndex := 0 to FItems.Count - 1 do
       Assign(FItems.Item[LIndex]);
 
     UpdateButtonPositions;
 
-    FButtonBarPanel.AutoSize := True;
+    SetButtonBarPanelSize;
 
     if FAutoSize then
       AutoSizeButtonBar;
@@ -1921,238 +2086,248 @@ begin
   end;
 end;
 
+procedure TButtonBar.SyncItemToButton(var AItem: TButtonBarCollectionItem);
+var
+  LShowCaption: Boolean;
+  LCaption: string;
+  LNotifyEvent: TNotifyEvent;
+  LTextWidth: Integer;
+begin
+  if not Assigned(AItem) then
+    Exit;
+
+  if not Assigned(AItem.Button) then
+    CreateButton(AItem);
+
+  AItem.Button.Images := FImages;
+  AItem.Button.Action := AItem.Action;
+  AItem.Button.OnClick := AItem.OnClick;
+  AItem.Button.AllowAllUp := AItem.AllowAllUp;
+  AItem.Button.Cursor := AItem.Cursor;
+  AItem.Button.Down := AItem.Down or AItem.Checked;
+  AItem.Button.Enabled := AItem.Enabled;
+  AItem.Button.Flat := AItem.Flat;
+  AItem.Button.GroupIndex := AItem.GroupIndex;
+  AItem.Button.IgnoreFocus := opIgnoreFocus in FOptions;
+  AItem.Button.Invisible := (csDesigning in ComponentState) and not AItem.Visible;
+  AItem.Button.OnBeforeMenuDropdown := OnBeforeMenuDropdown;
+  AItem.Button.OnMouseEnter := AItem.OnMouseEnter;
+  AItem.Button.OnMouseLeave := AItem.OnMouseLeave;
+  AItem.Button.OnMouseMove := AItem.OnMouseMove;
+  AItem.Button.Tag := AItem.Tag;
+
+{$IFDEF ALPHASKINS}
+  if AItem.TextOffset > 0 then
+    AItem.Button.TextOffSet := AItem.TextOffset
+  else
+    AItem.Button.TextOffSet := FDefaults.TextOffset;
+
+  AItem.Button.ShowCaption := opShowCaptions in FOptions;
+{$ENDIF}
+  if AItem.Layout = blGlyphLeft then
+  begin
+    AItem.Button.Margin := ScaleInt(3);
+{$IFDEF ALPHASKINS}
+    AItem.Button.Alignment := taLeftJustify;
+    AItem.Button.TextAlignment := taLeftJustify;
+{$ENDIF}
+  end
+{$IFDEF ALPHASKINS}
+  else
+  begin
+    AItem.Button.Alignment := taCenter;
+    AItem.Button.TextAlignment := taCenter;
+  end
+{$ENDIF};
+
+  if csDesigning in ComponentState then
+    AItem.Button.Visible := True
+  else
+    AItem.Button.Visible := AItem.Visible;
+
+  LShowCaption := opShowCaptions in FOptions;
+
+  if (opShowHints in FOptions) and (not LShowCaption or LShowCaption and (AItem.Caption <> AItem.Hint) or
+    Assigned(AItem.Action) and (TAction(AItem.Action).ShortCut <> 0)) then
+    AItem.Button.Hint := AItem.Hint
+  else
+    AItem.Button.Hint := '';
+
+  if Assigned(AItem.Counter) then
+    AItem.Button.Counter.Assign(AItem.Counter);
+
+  if (AItem.Style in [stDivider, stSpace]) or not LShowCaption then
+    AItem.Button.Caption := ''
+  else
+  begin
+    LCaption := AItem.Caption;
+
+    if opFormatCaptions in FOptions then
+      LCaption := FormatCaption(LCaption);
+
+    AItem.Button.Caption := LCaption;
+  end;
+
+  if Orientation = soHorizontal then
+    AItem.Button.Align := alLeft
+  else
+    AItem.Button.Align := alTop;
+
+  if AItem.Style in [stDivider, stSpace] then
+  begin
+    AItem.Button.Margin := ScaleInt(FDefaults.DividerMargin);
+
+    if Orientation = soHorizontal then
+    begin
+      AItem.Button.Width := ScaleInt(FDefaults.DividerSize);
+
+      if AItem.Style = stDivider then
+        AItem.Button.Style := csVerticalDivider
+      else
+        AItem.Button.Style := csSpace;
+    end
+    else
+    begin
+      AItem.Button.Height := ScaleInt(FDefaults.DividerSize);
+
+      if AItem.Style = stDivider then
+        AItem.Button.Style := csHorizontalDivider
+      else
+        AItem.Button.Style := csSpace;
+    end;
+{$IFDEF ALPHASKINS}
+    AItem.Button.AlignWithMargins := True;
+    AItem.Button.Margin := ScaleInt(4);
+
+    if AItem.Style = stDivider then
+      AItem.Button.ButtonStyle := tbsDivider
+    else
+      AItem.Button.ButtonStyle := tbsSeparator;
+{$ENDIF}
+  end;
+
+  if AItem.Style = stButton then
+  begin
+    AItem.Button.ImageIndex := AItem.ImageIndex;
+    AItem.Button.Glyph := nil;
+    AItem.Button.Layout := AItem.Layout;
+    AItem.Button.Font.Assign(Font);
+    AItem.Button.DropdownMenu := AItem.DropdownMenu;
+    AItem.Button.MainControl := nil;
+    AItem.Button.Style := csButton;
+{$IFDEF ALPHASKINS}
+    AItem.Button.Blend := AItem.Blend;
+    AItem.Button.DisabledGlyphKind := AItem.DisabledGlyphKind;
+    AItem.Button.Reflected := AItem.Reflected;
+
+    if AItem.Button.ShowCaption then
+      AItem.Button.ButtonStyle := tbsTextButton
+    else
+      AItem.Button.ButtonStyle := tbsButton;
+{$ENDIF}
+
+    LNotifyEvent := DummyClickEvent;
+
+    if AItem.Visible and AItem.Dropdown.Visible and Assigned(AItem.DropdownMenu) and
+      Assigned(AItem.Button.OnClick) and Assigned(AItem.Action) and (@AItem.Action.OnExecute <> @LNotifyEvent) then
+      CreateDropdownButton(AItem)
+    else
+    if Assigned(AItem.DropdownButton) then
+      FreeAndNil(AItem.DropdownButton);
+
+    if not (csDesigning in ComponentState) and AItem.Visible and AItem.Dropdown.Visible and
+      Assigned(AItem.DropdownMenu) and Assigned(AItem.Action) and not Assigned(AItem.Action.OnExecute) then
+      AItem.Action.OnExecute := DummyClickEvent; { Action is disabled without execute event. }
+
+    AItem.Button.DropdownButtonVisible := AItem.Dropdown.Visible and not Assigned(AItem.DropdownButton);
+
+    if Assigned(AItem.DropdownButton) then
+    begin
+      AItem.DropdownButton.Style := csDropdown;
+      AItem.DropdownButton.DropdownButtonVisible := True;
+      AItem.DropdownButton.Flat := AItem.Flat;
+      AItem.DropdownButton.DropdownMenu := AItem.DropdownMenu;
+      AItem.DropdownButton.Width := ScaleInt(AItem.Dropdown.ButtonWidth);
+      AItem.DropdownButton.Hint := AItem.Dropdown.Hint;
+      AItem.DropdownButton.Visible := AItem.Dropdown.Visible and AItem.Visible;
+      AItem.DropdownButton.MainControl := AItem.Button;
+{$IFDEF ALPHASKINS}
+      AItem.DropdownButton.ButtonStyle := tbsDropDown;
+      AItem.DropdownButton.SplitterStyle := dsLine;
+{$ENDIF}
+    end
+{$IFDEF ALPHASKINS}
+    else
+    if Assigned(AItem.Button.DropdownMenu) then
+    begin
+      AItem.Button.ButtonStyle := tbsDropDown;
+      AItem.Button.SplitterStyle := dsLine;
+    end
+{$ENDIF};
+
+    LTextWidth := 0;
+
+    if Orientation = soHorizontal then
+    begin
+      AItem.Button.Width := ScaleInt(FDefaults.ButtonSize);
+
+{$IF NOT DEFINED(ALPHASKINS)}
+      if AItem.Button.DropdownButtonVisible and Assigned(AItem.DropdownMenu) then
+        AItem.Button.Width := AItem.Button.Width + ScaleInt(AItem.Dropdown.ButtonWidth);
+{$ENDIF}
+
+      if opShowCaptions in FOptions then
+      begin
+        AItem.Button.Canvas.Font.Assign(Font);
+
+        LTextWidth := AItem.Button.Canvas.TextWidth(AItem.Button.Caption) + ScaleInt(2 * FDefaults.TextMargin);
+
+        if LTextWidth > AItem.Button.Width then
+          AItem.Button.Width := LTextWidth;
+      end;
+
+{$IFDEF ALPHASKINS}
+      if AItem.Button.DropdownButtonVisible and Assigned(AItem.DropdownMenu) then
+        AItem.Button.Width := AItem.Button.Width + ScaleInt(AItem.Dropdown.ButtonWidth);
+{$ENDIF}
+    end
+    else
+      AItem.Button.Height := ScaleInt(FDefaults.ButtonSize);
+
+    if Assigned(AItem.ButtonPanel) then
+    begin
+      if Orientation = soHorizontal then
+      begin
+        AItem.ButtonPanel.Align := alLeft;
+
+        if Assigned(AItem.DropdownButton) then
+          AItem.ButtonPanel.Width :=
+            if LTextWidth > ScaleInt(FDefaults.ButtonSize) then
+              LTextWidth + ScaleInt(AItem.Dropdown.ButtonWidth)
+            else
+              ScaleInt(FDefaults.ButtonSize) + ScaleInt(AItem.Dropdown.ButtonWidth)
+      end
+      else
+        AItem.ButtonPanel.Align := alTop;
+
+      AItem.ButtonPanel.Height := AItem.Button.Height;
+      AItem.Button.Align := alClient;
+    end;
+  end;
+end;
+
 procedure TButtonBar.Assign(ASource: TPersistent);
 var
   LItem: TButtonBarCollectionItem;
-  LTextWidth: Integer;
-  LNotifyEvent: TNotifyEvent;
-  LCaption: string;
-  LShowCaption: Boolean;
 begin
   if InUpdateBlock then
     Exit;
 
   if ASource is TButtonBarCollectionItem then
   begin
-    LItem := TButtonBarCollectionItem(ASource);
+    LItem := ASource as TButtonBarCollectionItem;
 
-    if not Assigned(LItem.Button) then
-      CreateButton(LItem);
-
-    LItem.Button.Images := FImages;
-    LItem.Button.Action := LItem.Action;
-    LItem.Button.OnClick := LItem.OnClick;
-    LItem.Button.AllowAllUp := LItem.AllowAllUp;
-    LItem.Button.Cursor := LItem.Cursor;
-    LItem.Button.Down := LItem.Down or LItem.Checked;
-    LItem.Button.Enabled := LItem.Enabled;
-    LItem.Button.Flat := LItem.Flat;
-    LItem.Button.GroupIndex := LItem.GroupIndex;
-    LItem.Button.IgnoreFocus := opIgnoreFocus in FOptions;
-    LItem.Button.Invisible := (csDesigning in ComponentState) and not LItem.Visible;
-    LItem.Button.OnBeforeMenuDropdown := OnBeforeMenuDropdown;
-    LItem.Button.OnMouseEnter := LItem.OnMouseEnter;
-    LItem.Button.OnMouseLeave := LItem.OnMouseLeave;
-    LItem.Button.OnMouseMove := LItem.OnMouseMove;
-    LItem.Button.Tag := LItem.Tag;
-
-{$IFDEF ALPHASKINS}
-    if LItem.TextOffset > 0 then
-      LItem.Button.TextOffSet := LItem.TextOffset
-    else
-      LItem.Button.TextOffSet := FDefaults.TextOffset;
-
-    LItem.Button.ShowCaption := opShowCaptions in FOptions;
-{$ENDIF}
-    if LItem.Layout = blGlyphLeft then
-    begin
-      LItem.Button.Margin := ScaleInt(3);
-{$IFDEF ALPHASKINS}
-      LItem.Button.Alignment := taLeftJustify;
-      LItem.Button.TextAlignment := taLeftJustify;
-{$ENDIF}
-    end
-{$IFDEF ALPHASKINS}
-    else
-    begin
-      LItem.Button.Alignment := taCenter;
-      LItem.Button.TextAlignment := taCenter;
-    end
-{$ENDIF};
-
-    if csDesigning in ComponentState then
-      LItem.Button.Visible := True
-    else
-      LItem.Button.Visible := LItem.Visible;
-
-    LShowCaption := opShowCaptions in FOptions;
-
-    if (opShowHints in FOptions) and
-      (not LShowCaption or LShowCaption and (LItem.Caption <> LItem.Hint) or
-      Assigned(LItem.Action) and (TAction(LItem.Action).ShortCut <> 0)) then
-      LItem.Button.Hint := LItem.Hint
-    else
-      LItem.Button.Hint := '';
-
-    if Assigned(LItem.Counter) then
-      LItem.Button.Counter.Assign(LItem.Counter);
-
-    if (LItem.Style in [stDivider, stSpace]) or not LShowCaption then
-      LItem.Button.Caption := ''
-    else
-    begin
-      LCaption := LItem.Caption;
-
-      if opFormatCaptions in FOptions then
-        LCaption := FormatCaption(LCaption);
-
-      LItem.Button.Caption := LCaption;
-    end;
-
-    if Orientation = soHorizontal then
-      LItem.Button.Align := alLeft
-    else
-      LItem.Button.Align := alTop;
-
-    if LItem.Style in [stDivider, stSpace] then
-    begin
-      LItem.Button.Margin := ScaleInt(FDefaults.DividerMargin);
-
-      if Orientation = soHorizontal then
-      begin
-        LItem.Button.Width := ScaleInt(FDefaults.DividerSize);
-
-        if LItem.Style = stDivider then
-          LItem.Button.Style := csVerticalDivider
-        else
-          LItem.Button.Style := csSpace;
-      end
-      else
-      begin
-        LItem.Button.Height := ScaleInt(FDefaults.DividerSize);
-
-        if LItem.Style = stDivider then
-          LItem.Button.Style := csHorizontalDivider
-        else
-          LItem.Button.Style := csSpace;
-      end;
-{$IFDEF ALPHASKINS}
-      LItem.Button.AlignWithMargins := True;
-      LItem.Button.Margin := ScaleInt(4);
-
-      if LItem.Style = stDivider then
-        LItem.Button.ButtonStyle := tbsDivider
-      else
-        LItem.Button.ButtonStyle := tbsSeparator;
-{$ENDIF}
-    end;
-
-    if LItem.Style = stButton then
-    begin
-      LItem.Button.ImageIndex := LItem.ImageIndex;
-      LItem.Button.Glyph := nil;
-      LItem.Button.Layout := LItem.Layout;
-      LItem.Button.Font.Assign(Font);
-      LItem.Button.DropdownMenu := LItem.DropdownMenu;
-      LItem.Button.MainControl := nil;
-      LItem.Button.Style := csButton;
-{$IFDEF ALPHASKINS}
-      LItem.Button.Blend := LItem.Blend;
-      LItem.Button.DisabledGlyphKind := LItem.DisabledGlyphKind;
-      LItem.Button.Reflected := LItem.Reflected;
-
-      if LItem.Button.ShowCaption then
-        LItem.Button.ButtonStyle := tbsTextButton
-      else
-        LItem.Button.ButtonStyle := tbsButton;
-{$ENDIF}
-
-      LNotifyEvent := DummyClickEvent;
-
-      if LItem.Visible and LItem.Dropdown.Visible and Assigned(LItem.DropdownMenu) and
-        Assigned(LItem.Button.OnClick) and Assigned(LItem.Action) and (@LItem.Action.OnExecute <> @LNotifyEvent) then
-        CreateDropdownButton(LItem)
-      else
-      if Assigned(LItem.DropdownButton) then
-        FreeAndNil(LItem.DropdownButton);
-
-      if not (csDesigning in ComponentState) and LItem.Visible and LItem.Dropdown.Visible and
-        Assigned(LItem.DropdownMenu) and Assigned(LItem.Action) and not Assigned(LItem.Action.OnExecute) then
-        LItem.Action.OnExecute := DummyClickEvent; { Action is disabled without execute event. }
-
-      LItem.Button.DropdownButtonVisible := LItem.Dropdown.Visible and not Assigned(LItem.DropdownButton);
-
-      if Assigned(LItem.DropdownButton) then
-      begin
-        LItem.DropdownButton.Style := csDropdown;
-        LItem.DropdownButton.DropdownButtonVisible := True;
-        LItem.DropdownButton.Flat := LItem.Flat;
-        LItem.DropdownButton.DropdownMenu := LItem.DropdownMenu;
-        LItem.DropdownButton.Width := ScaleInt(LItem.Dropdown.ButtonWidth);
-        LItem.DropdownButton.Hint := LItem.Dropdown.Hint;
-        LItem.DropdownButton.Visible := LItem.Dropdown.Visible and LItem.Visible;
-        LItem.DropdownButton.MainControl := LItem.Button;
-{$IFDEF ALPHASKINS}
-        LItem.DropdownButton.ButtonStyle := tbsDropDown;
-        LItem.DropdownButton.SplitterStyle := dsLine;
-{$ENDIF}
-      end
-{$IFDEF ALPHASKINS}
-      else
-      if Assigned(LItem.Button.DropdownMenu) then
-      begin
-        LItem.Button.ButtonStyle := tbsDropDown;
-        LItem.Button.SplitterStyle := dsLine;
-      end
-{$ENDIF};
-
-      LTextWidth := 0;
-
-      if Orientation = soHorizontal then
-      begin
-        LItem.Button.Width := ScaleInt(FDefaults.ButtonSize);
-{$IF NOT DEFINED(ALPHASKINS)}
-        if LItem.Button.DropdownButtonVisible and Assigned(LItem.DropdownMenu) then
-          LItem.Button.Width := LItem.Button.Width + ScaleInt(LItem.Dropdown.ButtonWidth);
-{$ENDIF}
-        if opShowCaptions in FOptions then
-        begin
-          LItem.Button.Canvas.Font.Assign(Font);
-
-          LTextWidth := LItem.Button.Canvas.TextWidth(LItem.Button.Caption) + ScaleInt(2 * FDefaults.TextMargin);
-
-          if LTextWidth > LItem.Button.Width then
-            LItem.Button.Width := LTextWidth;
-        end;
-{$IFDEF ALPHASKINS}
-        if LItem.Button.DropdownButtonVisible and Assigned(LItem.DropdownMenu) then
-          LItem.Button.Width := LItem.Button.Width + ScaleInt(LItem.Dropdown.ButtonWidth);
-{$ENDIF}
-      end
-      else
-        LItem.Button.Height := ScaleInt(FDefaults.ButtonSize);
-
-      if Assigned(LItem.ButtonPanel) then
-      begin
-        if Orientation = soHorizontal then
-        begin
-          LItem.ButtonPanel.Align := alLeft;
-
-          if Assigned(LItem.DropdownButton) then
-          begin
-            if LTextWidth > ScaleInt(FDefaults.ButtonSize) then
-              LItem.ButtonPanel.Width := LTextWidth + ScaleInt(LItem.Dropdown.ButtonWidth)
-            else
-              LItem.ButtonPanel.Width := ScaleInt(FDefaults.ButtonSize) + ScaleInt(LItem.Dropdown.ButtonWidth)
-          end;
-        end
-        else
-          LItem.ButtonPanel.Align := alTop;
-
-        LItem.ButtonPanel.Height := LItem.Button.Height;
-        LItem.Button.Align := alClient;
-      end;
-    end;
+    SyncItemToButton(LItem);
   end
   else
     inherited;
@@ -2179,6 +2354,7 @@ begin
     if Assigned(LItem.DropdownMenu) then
     begin
       LPoint := LItem.Button.ClientToScreen(Point(0, LItem.Button.Height));
+
       LItem.DropdownMenu.Popup(LPoint.X, LPoint.Y);
     end
     else
@@ -2194,6 +2370,9 @@ end;
 procedure TButtonBar.WMSize(var AMessage: TWMSize);
 begin
   inherited;
+
+  if csLoading in ComponentState then
+    Exit;
 
   if csDesigning in ComponentState then
   begin
@@ -2256,7 +2435,9 @@ begin
     if Width < LTextWidth then
     begin
       FCanvas.Font.Orientation := ROTATE_ANGLE;
+
       LTextHeight := FCanvas.TextHeight(ButtonBarNoItemsFound);
+
       LRect.Top := LTextWidth;
       LRect.Left := (Width - LTextHeight) div 2;
     end
@@ -2324,7 +2505,11 @@ var
   LItem: TButtonBarCollectionItem;
 begin
   LItem := GetItemByName(AName);
-  Result := LItem.Button;
+
+  if Assigned(LItem) then
+    Result := LItem.Button
+  else
+    Result := nil;
 end;
 
 function TButtonBar.GetItem(const AIndex: Integer): TButtonBarCollectionItem;
@@ -2378,4 +2563,3 @@ begin
 end;
 
 end.
-

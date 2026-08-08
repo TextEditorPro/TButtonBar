@@ -1,8 +1,6 @@
 # TButtonBar [![License](https://img.shields.io/badge/License-MIT-yellowgreen.svg)](https://opensource.org/licenses/MIT) 
 
-Legacy version of the button bar control for Delphi.
-
-Latest version for Delphi 13+ https://codeberg.org/TextEditorPro/TButtonBar 
+Latest version of the button bar control for Delphi.
 
 ## Supports
 
@@ -13,7 +11,4 @@ Latest version for Delphi 13+ https://codeberg.org/TextEditorPro/TButtonBar
 Define | Description
 ------ | -----------
 ALPHASKINS | Native AlphaSkins support
-
-## License
-
-[MIT](https://github.com/TextEditorPro/TButtonBar/blob/main/LICENSE)
+USE_ITEM_CLICK_WM_MESSAGES | Use Windows messages to click items

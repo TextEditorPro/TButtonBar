@@ -2,7 +2,9 @@
 
 uses
   Vcl.Forms,
-  Form.Main in 'Form.Main.pas' {MainForm};
+  Form.Main in 'Form.Main.pas' {MainForm},
+  Vcl.Themes,
+  Vcl.Styles;
 
 {$R *.res}
 
