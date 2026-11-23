@@ -655,9 +655,9 @@ begin
           if IsCustomStyleActive then
           begin
             if FCounter.Value = 0 then
-              LCanvas.Font.Color := TColors.SysGrayText
+              LCanvas.Font.Color := StyleServices.GetSystemColor(TColors.SysGrayText)
             else
-              LCanvas.Font.Color := TColors.SysWindowText;
+              LCanvas.Font.Color := StyleServices.GetStyleFontColor(sfWindowTextNormal);
           end
           else
           begin
@@ -668,7 +668,7 @@ begin
           end;
         end
         else
-          LCanvas.Font.Color := TColors.SysGrayText;
+          LCanvas.Font.Color := StyleServices.GetSystemColor(TColors.SysGrayText);
 
         LCanvas.TextOut(2, 0, IntToStr(FCounter.Value));
       end;
