@@ -4,7 +4,7 @@ Latest version of the button bar control for Delphi.
 
 ## Supports
 
-- AlphaSkins (native) - https://www.alphaskins.com/
+- AlphaSkins (native) 
 
 ## Defines
 
